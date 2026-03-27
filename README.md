@@ -1,26 +1,93 @@
-# Amazon Reviews Multimodal Recommender
+# Reviews-Based Recommendation System
 
-This project implements a first-version hybrid recommendation engine for the
-[McAuley Lab Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
-The current version focuses on text and metadata under local CPU / small GPU
-constraints, while keeping the data model ready for future image and video
-embeddings.
+A portfolio machine learning project that builds a hybrid recommendation system
+on top of the [Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
 
-## What This Builds
+The goal is not just to classify review sentiment, but to answer a more useful
+product question:
 
-- Rating-derived sentiment labels from review text
-- Canonical review, product, interaction, user-profile, and item-profile tables
-- Text + metadata item embeddings for product similarity
-- Co-interaction and collaborative-filtering recommendation signals
-- User behavioral profiles and behavioral customer segments
-- Two-stage recommendation flow:
-  - candidate generation from similarity, co-interactions, and popularity
-  - reranking from user/item/interaction/collaborative features
-- Evaluation for sentiment classification, segmentation, similarity, and
-  recommendation ranking
-- Artifact-backed recommendation lookup and similar-item lookup
+`Given a user's past interactions, which products are most likely to fit their preferences next?`
 
-## Project Layout
+This repository focuses on a practical recommender workflow using review text,
+product metadata, behavioral user features, and multiple retrieval strategies.
+
+## Project Goal
+
+This system is designed to:
+
+- learn user preferences from past reviews and ratings
+- represent products through text and metadata
+- retrieve plausible candidate products efficiently
+- support future ranking and recommendation explanation
+
+The current implementation is optimized for local experimentation under CPU /
+small-GPU constraints, while keeping the architecture extensible for richer
+multimodal features later.
+
+## What This Project Includes
+
+- sentiment modeling from review text using weak labels derived from ratings
+- item representations built from product title, description, features, and details
+- user behavioral profiles and segment-friendly aggregated features
+- hybrid candidate generation using:
+  - semantic similarity
+  - lexical retrieval
+  - BM25 retrieval
+  - collaborative/co-interaction signals
+  - store affinity
+  - exact-attribute retrieval
+- cache-first experimentation workflow for larger runs
+- evaluation utilities for retrieval and recommendation analysis
+- CLI commands for running pipelines, caching, reranking, and serving recommendations
+
+## Why This Is Interesting
+
+Many recommendation projects stop at collaborative filtering or simple
+similarity matching. This project is different in that it explicitly combines:
+
+- NLP on user reviews
+- product understanding from metadata
+- hybrid retrieval methods
+- user preference summarization
+- scalable experiment workflow through cached artifacts
+
+That makes it closer to a real recommendation-engine prototype than a single
+model notebook.
+
+## Current Best Working Baseline
+
+The strongest completed retrieval benchmark in this repository is the
+`120k / 6-category` BM25-led hybrid retrieval setup.
+
+Categories used:
+
+- `All_Beauty`
+- `Beauty_and_Personal_Care`
+- `Health_and_Personal_Care`
+- `Health_and_Household`
+- `Baby_Products`
+- `Grocery_and_Gourmet_Food`
+
+Best completed retrieval-side result:
+
+- `candidate_coverage = 0.047010`
+
+In simple terms, this means the candidate-generation stage recovered about
+`4.7%` of held-out positive future user-item pairs before ranking.
+
+This is still an early-stage recommender benchmark, but it is the strongest and
+most stable retrieval result produced so far in this project.
+
+## Tech Stack
+
+- Python
+- Pandas
+- scikit-learn
+- Typer
+- Hugging Face dataset loading
+- parquet/joblib artifacts for reusable experimentation
+
+## Repository Structure
 
 ```text
 src/amazon_reviews_recommender/
@@ -34,7 +101,71 @@ src/amazon_reviews_recommender/
 tests/
 ```
 
-## Quick Start
+Key files:
+
+- pipeline orchestration: [`src/amazon_reviews_recommender/pipeline.py`](src/amazon_reviews_recommender/pipeline.py)
+- CLI entrypoints: [`src/amazon_reviews_recommender/cli.py`](src/amazon_reviews_recommender/cli.py)
+- ranking features: [`src/amazon_reviews_recommender/models/ranker.py`](src/amazon_reviews_recommender/models/ranker.py)
+- retrieval/similarity helpers: [`src/amazon_reviews_recommender/models/similarity.py`](src/amazon_reviews_recommender/models/similarity.py)
+- data loading: [`src/amazon_reviews_recommender/data/hf_loader.py`](src/amazon_reviews_recommender/data/hf_loader.py)
+
+## How The System Works
+
+At a high level, the pipeline follows this flow:
+
+1. Load review and product metadata.
+2. Clean and normalize the raw data.
+3. Filter sparse or noisy interactions.
+4. Split user interactions into train and future test periods.
+5. Train a sentiment model on review text.
+6. Build item representations from text and metadata.
+7. Generate candidate products from multiple retrieval sources.
+8. Train and evaluate ranking components on top of those candidates.
+
+The most important design choice in this project is the `two-stage` recommender
+setup:
+
+- `Stage 1`: retrieve likely candidates
+- `Stage 2`: rank those candidates
+
+## Cache-First Workflow
+
+Large runs are expensive, so the project now supports a cache-first workflow.
+This avoids rebuilding the expensive representation stage every time.
+
+Build a reusable cache:
+
+```bash
+PYTHONPATH=src python3 -m amazon_reviews_recommender.cli build-cache \
+  --review-configs raw_review_All_Beauty,raw_review_Beauty_and_Personal_Care,raw_review_Health_and_Personal_Care,raw_review_Health_and_Household \
+  --meta-configs raw_meta_All_Beauty,raw_meta_Beauty_and_Personal_Care,raw_meta_Health_and_Personal_Care,raw_meta_Health_and_Household \
+  --output-dir artifacts/run_cache \
+  --max-reviews 50000 \
+  --max-products 50000 \
+  --disable-sentence-transformer
+```
+
+Generate candidates from cache:
+
+```bash
+PYTHONPATH=src python3 -m amazon_reviews_recommender.cli candidate-cache \
+  --cache-dir artifacts/run_cache \
+  --output-dir artifacts/run_candidates \
+  --source-profile bm25_baseline \
+  --rerank-user-batch-size 300
+```
+
+Run reranking from cache:
+
+```bash
+PYTHONPATH=src python3 -m amazon_reviews_recommender.cli rerank-cache \
+  --cache-dir artifacts/run_cache \
+  --output-dir artifacts/run_rerank \
+  --source-profile bm25_baseline \
+  --rerank-user-batch-size 300
+```
+
+## Local Setup
 
 1. Create a virtual environment.
 2. Install dependencies:
@@ -43,10 +174,10 @@ tests/
 python3 -m pip install -r requirements.txt
 ```
 
-3. Run a small pipeline on a Hugging Face category split:
+3. Run a small end-to-end example:
 
 ```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli \
+PYTHONPATH=src python3 -m amazon_reviews_recommender.cli run \
   --review-config raw_review_All_Beauty \
   --meta-config raw_meta_All_Beauty \
   --output-dir artifacts/all_beauty_demo \
@@ -57,140 +188,29 @@ PYTHONPATH=src python3 -m amazon_reviews_recommender.cli \
   --min-review-length 4
 ```
 
-For multi-category runs:
+## Current Limitations
 
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli \
-  --review-configs raw_review_All_Beauty,raw_review_Beauty_and_Personal_Care \
-  --meta-configs raw_meta_All_Beauty,raw_meta_Beauty_and_Personal_Care \
-  --output-dir artifacts/beauty_multi \
-  --max-reviews 26000 \
-  --max-products 16000
-```
+- full large-scale reranking is still more resource-intensive than retrieval-only benchmarking
+- sentiment labels are weak labels derived from star ratings
+- image and video embeddings are planned but not yet active in the main pipeline
+- current retrieval coverage is still below production-grade recommender expectations
 
-4. Inspect artifacts in the output directory:
+## Future Improvements
 
-- `reviews.parquet`
-- `products.parquet`
-- `user_profiles.parquet`
-- `item_profiles.parquet`
-- `metrics.json`
-- `recommendations_preview.parquet`
-- `top_recommendations.parquet`
-- `segment_metrics.parquet`
+- improve end-to-end ranking on top of the best retrieval baseline
+- add stronger retrieval evaluation and ranking diagnostics
+- introduce visual embeddings for product images/video
+- support larger-scale runs with more efficient batched ranking
 
-## Official Working Baseline
+## Recruiter-Friendly Summary
 
-The current official retrieval baseline is the `120k / 6-category` BM25-led
-candidate-generation setup built from:
+This project demonstrates:
 
-- `All_Beauty`
-- `Beauty_and_Personal_Care`
-- `Health_and_Personal_Care`
-- `Health_and_Household`
-- `Baby_Products`
-- `Grocery_and_Gourmet_Food`
+- practical recommender-system design
+- NLP feature extraction from reviews and metadata
+- hybrid retrieval modeling
+- experiment-driven ML iteration
+- engineering work to make large runs cacheable and reusable
 
-Primary cached artifact:
-
-- [artifacts/beauty_health_plus_120k_cache](/Users/talhaamin/Documents/Portfolio Projects/ML Projects/Amazon Reviews Sentiment Analysis/artifacts/beauty_health_plus_120k_cache)
-
-Primary candidate-only retrieval benchmark:
-
-- [artifacts/beauty_health_plus_120k_candidates_bm25](/Users/talhaamin/Documents/Portfolio Projects/ML Projects/Amazon Reviews Sentiment Analysis/artifacts/beauty_health_plus_120k_candidates_bm25)
-
-Current retrieval-side baseline metrics:
-
-- `candidate_coverage = 0.047010`
-- `n_candidate_rows = 267,554`
-- `n_candidate_users = 3,787`
-- `n_test_interactions = 9,082`
-
-This baseline is preferred over the `180k / 6-category` run because the larger
-slice increased candidate volume but reduced coverage.
-
-## Cache-First Workflow
-
-Use a cache-first workflow for expensive experiments so you only pay the heavy
-representation build once.
-
-Build the cache:
-
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli build-cache \
-  --review-configs raw_review_All_Beauty,raw_review_Beauty_and_Personal_Care,raw_review_Health_and_Personal_Care,raw_review_Health_and_Household,raw_review_Baby_Products,raw_review_Grocery_and_Gourmet_Food \
-  --meta-configs raw_meta_All_Beauty,raw_meta_Beauty_and_Personal_Care,raw_meta_Health_and_Personal_Care,raw_meta_Health_and_Household,raw_meta_Baby_Products,raw_meta_Grocery_and_Gourmet_Food \
-  --output-dir artifacts/beauty_health_plus_120k_cache \
-  --max-reviews 120000 \
-  --max-products 120000 \
-  --disable-sentence-transformer
-```
-
-Run candidate-only retrieval from cache:
-
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli candidate-cache \
-  --cache-dir artifacts/beauty_health_plus_120k_cache \
-  --output-dir artifacts/beauty_health_plus_120k_candidates_bm25 \
-  --source-profile bm25_baseline \
-  --rerank-user-batch-size 300
-```
-
-Run full reranking from cache:
-
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli rerank-cache \
-  --cache-dir artifacts/beauty_health_plus_120k_cache \
-  --output-dir artifacts/beauty_health_plus_120k_rerank_bm25 \
-  --source-profile bm25_baseline \
-  --rerank-user-batch-size 300
-```
-
-## Quality Controls In The Pipeline
-
-The training pipeline now filters the interaction graph before modeling:
-
-- minimum review length
-- minimum user interaction count
-- minimum item interaction count
-- temporal train/test split for future-behavior evaluation
-
-This is intentional. It reduces noisy rows and leakage, but it also means small
-raw slices may shrink a lot after filtering. For meaningful recommendation
-metrics, run larger slices such as `10k+` reviews per category.
-
-## Query Recommendations
-
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli recommend \
-  --artifact-dir artifacts/all_beauty_demo \
-  --user-id YOUR_USER_ID \
-  --top-k 5
-```
-
-```bash
-PYTHONPATH=src python3 -m amazon_reviews_recommender.cli similar \
-  --artifact-dir artifacts/all_beauty_demo \
-  --parent-asin YOUR_PARENT_ASIN \
-  --top-k 5
-```
-
-Each recommendation row includes an `explanation` field so the V1 demo can show
-why an item surfaced.
-
-## Planned Extension For Visual Modalities
-
-The schema already reserves:
-
-- `image_embedding`
-- `video_embedding`
-
-in item profiles so CLIP or video embeddings can be plugged in later without
-changing downstream ranking logic.
-
-## Notes
-
-- Sentiment labels are weak labels derived from star ratings.
-- The recommendation target is positive interaction likelihood, not sentiment
-  alone.
-- Behavioral segments are used in place of direct demographics.
+It is best viewed as a strong recommender-system prototype and portfolio
+project, rather than a finished production recommendation service.
