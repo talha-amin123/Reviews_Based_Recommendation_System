@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amazon-reviews-recommender"
+version = "0.1.0"
+description = "Sentiment-aware hybrid recommendation pipeline for Amazon Reviews 2023."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "scikit-learn>=1.5",
+  "datasets>=3.0",
+  "sentence-transformers>=3.0",
+  "pyarrow>=17.0",
+  "tqdm>=4.66",
+  "typer>=0.12",
+  "joblib>=1.4",
+]
+
+[project.scripts]
+amazon-reviews-rec = "amazon_reviews_recommender.cli:app"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

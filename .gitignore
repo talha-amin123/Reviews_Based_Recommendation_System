@@ -1,0 +1,33 @@
+.DS_Store
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Large local outputs
+artifacts/
+reports/
+*.parquet
+*.joblib
+*.feather
+*.arrow
+*.npy
+*.npz
+*.pkl
+
+# Local notebooks and checkpoints
+.ipynb_checkpoints/
+
+# Environment files
+.env
+.env.*
+
+# OS/editor files
+.vscode/
+.idea/
